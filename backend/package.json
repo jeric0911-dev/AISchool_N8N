@@ -1,0 +1,56 @@
+{
+  "name": "ai-school-agent-system",
+  "version": "1.0.0",
+  "description": "AI Agent system for Eyüboğlu Educational Institution with role-based personalized responses",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "build": "npm run build:frontend",
+    "build:frontend": "cd ../frontend && npm run build",
+    "install:all": "npm install && cd ../frontend && npm install",
+    "dev:backend": "nodemon server.js",
+    "dev:frontend": "cd ../frontend && npm run dev",
+    "dev:both": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:react": "cd ../frontend && npm run dev",
+    "build:react": "cd ../frontend && npm run build",
+    "preview:react": "cd ../frontend && npm run preview",
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed.js",
+    "seed:sample": "node scripts/seed-sample-users.js",
+    "test:users": "node scripts/test-users.js"
+  },
+  "keywords": [
+    "ai",
+    "education",
+    "gemini",
+    "school-management",
+    "supabase",
+    "google-drive",
+    "n8n"
+  ],
+  "author": "Eyüboğlu Educational Institution",
+  "license": "MIT",
+  "dependencies": {
+    "@google/generative-ai": "^0.2.1",
+    "@supabase/supabase-js": "^2.38.4",
+    "axios": "^1.6.2",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^7.1.5",
+    "express-validator": "^7.0.1",
+    "googleapis": "^128.0.0",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "node-cron": "^3.0.3",
+    "openai": "^5.15.0",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "nodemon": "^3.0.2"
+  }
+}

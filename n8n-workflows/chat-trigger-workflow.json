@@ -1,0 +1,511 @@
+{
+  "name": "My workflow 11",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "7f37ff27-ba1b-40f9-b9fe-c0438d2d010d",
+      "name": "Webhook - Chat Message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        96
+      ],
+      "webhookId": "chat-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate incoming chat message data\nconst input = $input.first().json.body;\n\n// Required fields validation\nconst requiredFields = ['message', 'user_id', 'session_id'];\nconst missingFields = requiredFields.filter(field => !input[field]);\n\nif (missingFields.length > 0) {\n  return {\n    valid: false,\n    error: `Missing required fields: ${missingFields.join(', ')}`,\n    received_data: input\n  };\n}\n\nreturn {\n  valid: true,\n  data: input,\n  timestamp: new Date().toISOString()\n};"
+      },
+      "id": "db358b0e-e6cc-491e-b98f-20f1756513b7",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -384,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.valid}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "96354882-a1ad-46c2-bf1d-44300eefc249",
+      "name": "Check Validation",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "users",
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.data.user_id }}"
+            }
+          ]
+        }
+      },
+      "id": "06db39d4-0511-4e21-95e9-9e278046e2d5",
+      "name": "Get User g_drive_link",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        64,
+        -16
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "zOnRqHitwNA0ZDvx",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Google Drive folder ID from g_drive_link coming from Supabase row\nconst input = $input.first().json;\n\n// Supabase Row:getAll usually returns an array of rows\nconst link = (Array.isArray(input) ? input[0]?.g_drive_link : input?.g_drive_link) || null;\n\nfunction extractFolderId(url) {\n  if (!url) return null;\n  const patterns = [\n    /\\/folders\\/([a-zA-Z0-9_-]+)/,\n    /[?&]id=([a-zA-Z0-9_-]+)/,\n    /\\/file\\/d\\/([a-zA-Z0-9_-]+)/\n  ];\n  for (const rx of patterns) {\n    const m = url.match(rx);\n    if (m && m[1]) return m[1];\n  }\n  return null;\n}\n\nconst folderId = extractFolderId(link);\n\nif (!folderId) {\n  return {\n    error: true,\n    message: 'Unable to extract Google Drive folder ID from g_drive_link',\n    g_drive_link: link || undefined\n  };\n}\n\nreturn {\n  google_drive_folder_id: folderId,\n  g_drive_link: link\n};"
+      },
+      "id": "700f4e0f-e162-442f-816b-92ce7e10ffca",
+      "name": "Extract Folder ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.google_drive_folder_id }}",
+              "operation": "notEqual"
+            }
+          ]
+        }
+      },
+      "id": "0fa22d24-f259-4b4f-ab51-8c67f8e288d2",
+      "name": "Check Folder ID",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        512,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='{{ $json.google_drive_folder_id }}' in parents and trashed=false",
+        "returnAll": true,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType"
+          ]
+        }
+      },
+      "id": "5a006f76-e033-42fe-bbe5-398aeb70afab",
+      "name": "List Drive Files",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        528,
+        -160
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "id": "L65Ewv0ONjLJvXpH",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build processing items from Google Drive list output\nconst message = $('Webhook - Chat Message').first().json.body.message;\nconst userId = $('Webhook - Chat Message').first().json.body.user_id;\nconst sessionId = $('Webhook - Chat Message').first().json.body.session_id;\n\nconsole.log(\"User Id: \", $('Webhook - Chat Message').first().json.body.user_id);\nconsole.log(\"Session Id: \", $('Webhook - Chat Message').first().json.body.session_id);\nconsole.log(\"Message: \", $('Webhook - Chat Message').first().json.body.message);\n\n\n// n8n passes one item per file from the previous Google Drive node\nconst files = $input.all().map(i => i.json);\n\nconst supported = ['pdf', 'docx', 'xlsx', 'csv', 'txt'];\n\nconst items = files\n  .filter(file => file.mimeType !== 'application/vnd.google-apps.folder')\n  .filter(file => supported.includes((file.name.split('.').pop() || '').toLowerCase()))\n  .map(file => ({\n    json: {\n      google_drive_file_id: file.id,\n      file_name: file.name,\n      file_type: (file.name.split('.').pop() || '').toLowerCase(),\n      mime_type: file.mimeType,\n      modified_time: file.modifiedTime,\n      user_id: userId,\n      session_id: sessionId,\n      message_context: message\n    }\n  }));\n\nreturn items;"
+      },
+      "id": "73be5975-260d-495a-9962-c80b54d89aff",
+      "name": "Prepare Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        -16
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "1892421c-adef-4a62-96d0-bf295b4c2d77",
+      "name": "Process Files One by One",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        944,
+        -16
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.google_drive_file_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "4e6cc102-2aff-47a9-bfa5-8ca1c19597ed",
+      "name": "Download File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1168,
+        -16
+      ],
+      "alwaysOutputData": false,
+      "credentials": {
+        "googleApi": {
+          "id": "L65Ewv0ONjLJvXpH",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Enhanced file processing with better error handling, PDF text extraction, and corrupted text cleaning\n// This version includes improved text cleaning to handle corrupted or encoded PDF content\n// and make it readable for users\nconsole.log('🚀 Starting file processing...');\n\nconst input = $input.first();\nconsole.log('📥 Input received:', input ? 'Yes' : 'No');\n\nconst fileData = input.json;\nconsole.log('📋 File data extracted:', {\n  file_name: fileData?.file_name,\n  file_type: fileData?.file_type,\n  user_id: fileData?.user_id,\n  session_id: fileData?.session_id,\n  google_drive_file_id: fileData?.google_drive_file_id\n});\n\nconst fileContent = input.binary ? input.binary.data : null;\nconsole.log('📄 File content received:', {\n  has_binary: !!input.binary,\n  content_type: typeof fileContent,\n  content_length: fileContent ? fileContent.length : 0\n});\n\n// Debug the actual structure of input.binary\nif (input.binary) {\n  console.log('🔍 Binary input structure:', {\n    binary_type: typeof input.binary,\n    binary_keys: Object.keys(input.binary),\n    data_type: typeof input.binary.data,\n    data_keys: input.binary.data && typeof input.binary.data === 'object' ? Object.keys(input.binary.data) : 'N/A'\n  });\n}\n\n// Get the original message from the workflow context\nconst originalMessage = fileData.message_context || 'No specific question provided';\nconsole.log('💬 Original message context:', originalMessage);\nconsole.log('🔍 User question:', originalMessage);\n\nlet chunks = [];\nconsole.log('📦 Chunks array initialized');\n\nlet metadata = {\n  file_name: fileData.file_name,\n  file_type: fileData.file_type,\n  processed_at: new Date().toISOString(),\n  chunk_count: 0,\n  file_size: 0,\n  google_drive_file_id: fileData.google_drive_file_id,\n  message_context: originalMessage,\n  csv_headers: null,\n  csv_rows: 0,\n  text_length: 0,\n  processing_success: false,\n  error_message: null\n};\nconsole.log('📊 Metadata initialized:', {\n  file_name: metadata.file_name,\n  file_type: metadata.file_type,\n  processed_at: metadata.processed_at\n});\n\ntry {\n  console.log('🔍 Starting file content validation...');\n\n  if (!fileContent) {\n    console.error('❌ No file content received');\n    throw new Error('No file content received');\n  }\n\n  console.log('✅ File content validation passed');\n\n  // Calculate file size safely\n  console.log('📏 Starting file size calculation...');\n\n  try {\n    // Polyfill for atob function (base64 decoding) if not available\n    if (typeof atob === 'undefined') {\n      console.log('⚠️ atob function not available, creating polyfill...');\n      global.atob = function (str) {\n        try {\n          // Try Node.js Buffer first\n          if (typeof Buffer !== 'undefined') {\n            return Buffer.from(str, 'base64').toString('binary');\n          }\n\n          // Browser-compatible base64 decoder\n          const binaryString = window.atob ? window.atob(str) : null;\n          if (binaryString) {\n            return binaryString;\n          }\n\n          // Manual base64 decoder for environments without atob\n          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';\n          let decoded = '';\n          let i = 0;\n\n          // Remove any non-base64 characters\n          str = str.replace(/[^A-Za-z0-9\\+\\/\\=]/g, '');\n\n          while (i < str.length) {\n            const enc1 = chars.indexOf(str.charAt(i++));\n            const enc2 = chars.indexOf(str.charAt(i++));\n            const enc3 = chars.indexOf(str.charAt(i++));\n            const enc4 = chars.indexOf(str.charAt(i++));\n\n            const chr1 = (enc1 << 2) | (enc2 >> 4);\n            const chr2 = ((enc2 & 15) << 4) | (enc3 >> 2);\n            const chr3 = ((enc3 & 3) << 6) | enc4;\n\n            decoded = decoded + String.fromCharCode(chr1);\n\n            if (enc3 !== 64) {\n              decoded = decoded + String.fromCharCode(chr2);\n            }\n            if (enc4 !== 64) {\n              decoded = decoded + String.fromCharCode(chr3);\n            }\n          }\n\n          console.log('✅ Manual base64 decoder used');\n          return decoded;\n\n        } catch (e) {\n          console.log('⚠️ All base64 decoding methods failed, using fallback');\n          console.error('Base64 decode error:', e.message);\n          // Fallback for environments without any base64 support\n          return str;\n        }\n      };\n      console.log('✅ atob polyfill created');\n    } else {\n      console.log('✅ atob function available');\n    }\n\n    // Polyfill for btoa function (base64 encoding) if not available\n    if (typeof btoa === 'undefined') {\n      console.log('⚠️ btoa function not available, creating polyfill...');\n      global.btoa = function (str) {\n        try {\n          // Try Node.js Buffer first\n          if (typeof Buffer !== 'undefined') {\n            return Buffer.from(str, 'binary').toString('base64');\n          }\n\n          // Browser-compatible base64 encoder\n          const base64String = window.btoa ? window.btoa(str) : null;\n          if (base64String) {\n            return base64String;\n          }\n\n          // Manual base64 encoder for environments without btoa\n          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';\n          let encoded = '';\n          let i = 0;\n\n          while (i < str.length) {\n            const chr1 = str.charCodeAt(i++);\n            const chr2 = str.charCodeAt(i++);\n            const chr3 = str.charCodeAt(i++);\n\n            const enc1 = chr1 >> 2;\n            const enc2 = ((chr1 & 3) << 4) | (chr2 >> 4);\n            const enc3 = ((chr2 & 15) << 2) | (chr3 >> 6);\n            const enc4 = chr3 & 63;\n\n            encoded = encoded + chars.charAt(enc1) + chars.charAt(enc2);\n            encoded = encoded + (isNaN(chr2) ? '=' : chars.charAt(enc3));\n            encoded = encoded + (isNaN(chr3) ? '=' : chars.charAt(enc4));\n          }\n\n          console.log('✅ Manual base64 encoder used');\n          return encoded;\n\n        } catch (e) {\n          console.log('⚠️ All base64 encoding methods failed, using fallback');\n          console.error('Base64 encode error:', e.message);\n          // Fallback for environments without any base64 support\n          return str;\n        }\n      };\n      console.log('✅ btoa polyfill created');\n    } else {\n      console.log('✅ btoa function available');\n    }\n\n    if (typeof fileContent === 'string') {\n      console.log('📝 File content is string type');\n      metadata.file_size = fileContent.length;\n      console.log('📏 String file size calculated:', metadata.file_size);\n    } else {\n      console.log('🔐 File content is not a string, attempting to extract base64 data...');\n      console.log('🔍 File content type:', typeof fileContent);\n\n      let base64String = null;\n\n      // Try to extract base64 string from different possible structures\n      if (fileContent && typeof fileContent === 'object') {\n        // Check if it's a Buffer-like object\n        if (fileContent.buffer || fileContent.byteLength) {\n          console.log('🔍 Detected Buffer-like object');\n          try {\n            // Convert to base64 string\n            const uint8Array = new Uint8Array(fileContent.buffer || fileContent);\n            base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n            console.log('✅ Converted Buffer-like object to base64');\n          } catch (e) {\n            console.log('⚠️ Failed to convert Buffer-like object:', e.message);\n          }\n        } else if (fileContent.data) {\n          console.log('🔍 Detected object with data property');\n          if (typeof fileContent.data === 'string') {\n            base64String = fileContent.data;\n            console.log('✅ Found string data in object');\n          } else if (fileContent.data.buffer || fileContent.data.byteLength) {\n            console.log('🔍 Detected nested Buffer-like object');\n            try {\n              const uint8Array = new Uint8Array(fileContent.data.buffer || fileContent.data);\n              base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n              console.log('✅ Converted nested Buffer-like object to base64');\n            } catch (e) {\n              console.log('⚠️ Failed to convert nested Buffer-like object:', e.message);\n            }\n          }\n        } else {\n          console.log('🔍 Checking object properties for base64 data...');\n          // Look for any string property that might contain base64 data\n          for (const [key, value] of Object.entries(fileContent)) {\n            if (typeof value === 'string' && value.length > 100) {\n              console.log(`🔍 Found potential base64 data in property: ${key}`);\n              base64String = value;\n              break;\n            }\n          }\n        }\n      }\n\n      if (base64String) {\n        console.log('🔐 Attempting to decode base64 string...');\n        try {\n          const decodedContent = atob(base64String);\n          metadata.file_size = decodedContent.length;\n          console.log('📏 Decoded file size calculated:', metadata.file_size);\n          console.log('🔍 Decoded content preview (first 100 chars):', decodedContent.substring(0, 100));\n        } catch (e) {\n          console.error('❌ Base64 decoding failed:', e.message);\n          metadata.file_size = 0;\n        }\n      } else {\n        console.log('⚠️ Could not extract base64 data from object');\n        metadata.file_size = 0;\n      }\n    }\n  } catch (e) {\n    console.error('❌ File size calculation failed:', e.message);\n    metadata.file_size = 0;\n  }\n\n  console.log('📏 Final file size:', metadata.file_size, 'bytes');\n\n  // Convert binary data to text based on file type\n  console.log('🔄 Starting text content extraction...');\n  let textContent = '';\n\n  console.log('📁 Processing file type:', fileData.file_type);\n\n  if (fileData.file_type === 'txt' || fileData.file_type === 'csv') {\n    console.log('📄 Processing text/CSV file...');\n    try {\n      if (typeof fileContent === 'string') {\n        console.log('📝 Using file content as string');\n        textContent = fileContent;\n      } else {\n        console.log('🔐 File content is object, extracting text data...');\n        let base64String = null;\n\n        // Try to extract base64 string from different possible structures\n        if (fileContent && typeof fileContent === 'object') {\n          // Check if it's a Buffer-like object\n          if (fileContent.buffer || fileContent.byteLength) {\n            console.log('🔍 Detected Buffer-like object');\n            try {\n              // Convert to base64 string\n              const uint8Array = new Uint8Array(fileContent.buffer || fileContent);\n              base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n              console.log('✅ Converted Buffer-like object to base64');\n            } catch (e) {\n              console.log('⚠️ Failed to convert Buffer-like object:', e.message);\n            }\n          } else if (fileContent.data) {\n            console.log('🔍 Detected object with data property');\n            if (typeof fileContent.data === 'string') {\n              base64String = fileContent.data;\n              console.log('✅ Found string data in object');\n            } else if (fileContent.data.buffer || fileContent.data.byteLength) {\n              console.log('🔍 Detected nested Buffer-like object');\n              try {\n                const uint8Array = new Uint8Array(fileContent.data.buffer || fileContent.data);\n                base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n                console.log('✅ Converted nested Buffer-like object to base64');\n              } catch (e) {\n                console.log('⚠️ Failed to convert nested Buffer-like object:', e.message);\n              }\n            }\n          } else {\n            console.log('🔍 Checking object properties for text data...');\n            // Look for any string property that might contain text data\n            for (const [key, value] of Object.entries(fileContent)) {\n              if (typeof value === 'string' && value.length > 10) {\n                console.log(`🔍 Found potential text data in property: ${key}`);\n                base64String = value;\n                break;\n              }\n            }\n          }\n        }\n\n        if (base64String) {\n          console.log('🔐 Decoding base64 content');\n          textContent = atob(base64String);\n        } else {\n          throw new Error('Could not extract text data from object structure');\n        }\n      }\n\n      console.log('📊 Text content length:', textContent.length);\n\n      if (fileData.file_type === 'csv') {\n        console.log('📊 Processing CSV headers and rows...');\n        const lines = textContent.split('\\n');\n        console.log('📊 Total CSV lines:', lines.length);\n\n        if (lines.length > 0) {\n          metadata.csv_headers = lines[0].split(',');\n          metadata.csv_rows = lines.length - 1;\n          console.log('📊 CSV headers:', metadata.csv_headers);\n          console.log('📊 CSV rows count:', metadata.csv_rows);\n        }\n      }\n\n      console.log('✅ Text/CSV processing completed');\n    } catch (e) {\n      console.error('❌ Text/CSV processing failed:', e.message);\n      throw new Error('Failed to decode text file content');\n    }\n  } else if (fileData.file_type === 'pdf') {\n    console.log('📕 Processing PDF file...');\n    // PDF text extraction using pdf-parse approach\n    try {\n      console.log('🔐 Converting base64 to binary data...');\n      console.log('🔍 Input fileContent type:', typeof fileContent);\n\n      let binaryData = null;\n\n      // Use the same logic as in file size calculation\n      if (typeof fileContent === 'string') {\n        console.log('📝 File content is string, using directly');\n        binaryData = atob(fileContent);\n      } else {\n        console.log('🔍 File content is object, extracting base64 data...');\n        let base64String = null;\n\n        // Try to extract base64 string from different possible structures\n        if (fileContent && typeof fileContent === 'object') {\n          // Check if it's a Buffer-like object\n          if (fileContent.buffer || fileContent.byteLength) {\n            console.log('🔍 Detected Buffer-like object');\n            try {\n              // Convert to base64 string\n              const uint8Array = new Uint8Array(fileContent.buffer || fileContent);\n              base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n              console.log('✅ Converted Buffer-like object to base64');\n            } catch (e) {\n              console.log('⚠️ Failed to convert Buffer-like object:', e.message);\n            }\n          } else if (fileContent.data) {\n            console.log('🔍 Detected object with data property');\n            if (typeof fileContent.data === 'string') {\n              base64String = fileContent.data;\n              console.log('✅ Found string data in object');\n            } else if (fileContent.data.buffer || fileContent.data.byteLength) {\n              console.log('🔍 Detected nested Buffer-like object');\n              try {\n                const uint8Array = new Uint8Array(fileContent.data.buffer || fileContent.data);\n                base64String = btoa(String.fromCharCode.apply(null, uint8Array));\n                console.log('✅ Converted nested Buffer-like object to base64');\n              } catch (e) {\n                console.log('⚠️ Failed to convert nested Buffer-like object:', e.message);\n              }\n            }\n          } else {\n            console.log('🔍 Checking object properties for base64 data...');\n            // Look for any string property that might contain base64 data\n            for (const [key, value] of Object.entries(fileContent)) {\n              if (typeof value === 'string' && value.length > 100) {\n                console.log(`🔍 Found potential base64 data in property: ${key}`);\n                base64String = value;\n                break;\n              }\n            }\n          }\n        }\n\n        if (base64String) {\n          console.log('🔐 Decoding base64 string to binary data...');\n          binaryData = atob(base64String);\n        } else {\n          throw new Error('Could not extract base64 data from object structure');\n        }\n      }\n\n      console.log('📦 Binary data size:', binaryData.length);\n      console.log('🔍 Binary data type:', typeof binaryData);\n      console.log('🔍 Binary data preview (first 100 chars):', binaryData.substring(0, 100));\n\n      // PDF text extraction logic\n      // Since we can't use external libraries in n8n, we'll implement a basic approach\n      console.log('🔍 Starting PDF text extraction...');\n      textContent = extractTextFromPDF(binaryData);\n      console.log('📝 Extracted text length:', textContent ? textContent.length : 0);\n\n      if (!textContent || textContent.trim().length === 0) {\n        console.log('⚠️ PDF extraction returned empty content, using fallback');\n        // Fallback if extraction fails\n        textContent = `PDF File: ${fileData.file_name}\\nFile Type: PDF\\nFile Size: ${metadata.file_size} bytes\\n\\nNote: PDF text extraction was attempted but no readable text was found. This may be a scanned PDF or image-based document.`;\n      } else if (textContent.includes('No readable text could be extracted')) {\n        console.log('⚠️ PDF extraction returned fallback message, this indicates extraction failed');\n        // The extraction function returned a fallback message, which means it failed\n        textContent = `PDF File: ${fileData.file_name}\\nFile Type: PDF\\nFile Size: ${metadata.file_size} bytes\\n\\nNote: PDF text extraction failed. This may be a scanned PDF, image-based document, or the file may be corrupted.`;\n      }\n\n      console.log('✅ PDF processing completed');\n    } catch (e) {\n      console.error('❌ PDF text extraction failed:', e.message);\n      console.warn('PDF text extraction failed:', e);\n      textContent = `PDF File: ${fileData.file_name}\\nFile Type: PDF\\nFile Size: ${metadata.file_size} bytes\\n\\nError: Failed to extract text from PDF - ${e.message}`;\n    }\n  } else if (fileData.file_type === 'docx') {\n    console.log('📘 Processing DOCX file...');\n    // DOCX files are ZIP-based, need special handling\n    try {\n      textContent = `DOCX File: ${fileData.file_name}\\nFile Type: DOCX\\nFile Size: ${metadata.file_size} bytes\\n\\nNote: DOCX content requires specialized processing tools to extract text.`;\n      console.log('✅ DOCX processing completed');\n    } catch (e) {\n      console.error('❌ DOCX processing failed:', e.message);\n      textContent = `DOCX File: ${fileData.file_name}\\nFile Type: DOCX\\nFile Size: ${metadata.file_size} bytes\\n\\nError: Failed to process DOCX file - ${e.message}`;\n    }\n  } else if (fileData.file_type === 'xlsx') {\n    console.log('📊 Processing XLSX file...');\n    // XLSX files are also ZIP-based\n    try {\n      textContent = `XLSX File: ${fileData.file_name}\\nFile Type: XLSX\\nFile Size: ${metadata.file_size} bytes\\n\\nNote: XLSX content requires specialized processing tools to extract text.`;\n      console.log('✅ XLSX processing completed');\n    } catch (e) {\n      console.error('❌ XLSX processing failed:', e.message);\n      textContent = `XLSX File: ${fileData.file_name}\\nFile Type: XLSX\\nFile Size: ${metadata.file_size} bytes\\n\\nError: Failed to process XLSX file - ${e.message}`;\n    }\n  }\n\n  console.log('📝 Final text content length:', textContent.length);\n  console.log('📝 Text content preview (first 200 chars):', textContent.substring(0, 200));\n\n  // Create chunks based on file type\n  console.log('✂️ Starting chunk creation process...');\n\n  if (fileData.file_type === 'pdf' && textContent.length > 0) {\n    console.log('📕 Creating PDF chunks...');\n    // For PDFs, create meaningful chunks from extracted text\n    const chunkSize = 1000;\n    const overlap = 100;\n    console.log('📏 Chunk size:', chunkSize, 'Overlap:', overlap);\n\n    let chunkCount = 0;\n\n    // If text content is too short for normal chunking, create a single chunk\n    if (textContent.length < chunkSize) {\n      console.log('📝 Text content is shorter than chunk size, creating single chunk');\n      chunks.push({\n        text: `User Question: ${originalMessage}\\n\\nPDF Content:\\n${textContent.trim()}`,\n        index: 0,\n        metadata: {\n          source_file: fileData.file_name,\n          file_type: fileData.file_type,\n          user_id: fileData.user_id,\n          session_id: fileData.session_id,\n          chunk_start: 0,\n          chunk_end: textContent.length,\n          chunk_size: textContent.length,\n          message_context: originalMessage,\n          user_question: originalMessage,\n          note: 'Single chunk due to short content - includes user question and PDF content'\n        }\n      });\n      chunkCount = 1;\n    } else {\n      // Normal chunking for longer content\n      for (let i = 0; i < textContent.length; i += chunkSize - overlap) {\n        const chunk = textContent.slice(i, i + chunkSize);\n        if (chunk.trim().length > 50) {\n          chunks.push({\n            text: `User Question: ${originalMessage}\\n\\nPDF Content (Part ${chunks.length + 1}):\\n${chunk.trim()}`,\n            index: chunks.length,\n            metadata: {\n              source_file: fileData.file_name,\n              file_type: fileData.file_type,\n              user_id: fileData.user_id,\n              session_id: fileData.session_id,\n              chunk_start: i,\n              chunk_end: Math.min(i + chunkSize, textContent.length),\n              chunk_size: chunk.length,\n              message_context: originalMessage,\n              user_question: originalMessage,\n              chunk_part: chunks.length + 1\n            }\n          });\n          chunkCount++;\n        }\n      }\n    }\n\n    console.log('📦 PDF chunks created:', chunkCount);\n  } else if (fileData.file_type === 'txt' || fileData.file_type === 'csv') {\n    console.log('📄 Creating text/CSV chunks...');\n    // Chunk text files normally\n    const chunkSize = 1000;\n    const overlap = 100;\n    console.log('📏 Chunk size:', chunkSize, 'Overlap:', overlap);\n\n    if (textContent.length > 0) {\n      let chunkCount = 0;\n      for (let i = 0; i < textContent.length; i += chunkSize - overlap) {\n        const chunk = textContent.slice(i, i + chunkSize);\n        if (chunk.trim().length > 50) {\n          chunks.push({\n            text: chunk.trim(),\n            index: chunks.length,\n            metadata: {\n              source_file: fileData.file_name,\n              file_type: fileData.file_type,\n              user_id: fileData.user_id,\n              session_id: fileData.session_id,\n              chunk_start: i,\n              chunk_end: Math.min(i + chunkSize, textContent.length),\n              chunk_size: chunk.length,\n              message_context: originalMessage\n            }\n          });\n          chunkCount++;\n        }\n      }\n      console.log('📦 Text/CSV chunks created:', chunkCount);\n    } else {\n      console.log('⚠️ No text content to chunk');\n    }\n  } else {\n    console.log('📁 Creating informational chunk for other file type...');\n    // For other file types, create a single informational chunk\n    chunks.push({\n      text: textContent,\n      index: 0,\n      metadata: {\n        source_file: fileData.file_name,\n        file_type: fileData.file_type,\n        user_id: fileData.user_id,\n        session_id: fileData.session_id,\n        chunk_start: 0,\n        chunk_end: textContent.length,\n        chunk_size: textContent.length,\n        message_context: originalMessage,\n        note: `${fileData.file_type.toUpperCase()} content placeholder`\n      }\n    });\n    console.log('📦 Informational chunk created');\n  }\n\n  console.log('📊 Updating final metadata...');\n\n  // Ensure we always have at least one chunk\n  if (chunks.length === 0 && textContent.length > 0) {\n    console.log('⚠️ No chunks created, creating fallback chunk');\n    chunks.push({\n      text: `User Question: ${originalMessage}\\n\\nPDF Content:\\n${textContent.trim()}`,\n      index: 0,\n      metadata: {\n        source_file: fileData.file_name,\n        file_type: fileData.file_type,\n        user_id: fileData.user_id,\n        session_id: fileData.session_id,\n        chunk_start: 0,\n        chunk_end: textContent.length,\n        chunk_size: textContent.length,\n        message_context: originalMessage,\n        user_question: originalMessage,\n        note: 'Fallback chunk - no chunks were created during processing - includes user question and PDF content'\n      }\n    });\n  }\n\n  metadata.chunk_count = chunks.length;\n  metadata.text_length = textContent.length;\n  metadata.processing_success = true;\n\n  // Enhance chunks with context-aware information if messageContext is available\n  if (originalMessage && originalMessage !== 'No specific question provided') {\n    console.log('🔍 Enhancing chunks with user question context...');\n    chunks = enhanceChunksWithContext(chunks, originalMessage, fileData);\n\n    // Generate an answer to the user's question\n    console.log('🔍 Generating answer to user question...');\n    const answer = generateAnswerToQuestion(originalMessage, textContent, fileData);\n    console.log('✅ Answer generated:', answer.substring(0, 200) + '...');\n\n    // Add the answer as a special chunk\n    chunks.unshift({\n      text: `User Question: ${originalMessage}\\n\\nAnswer:\\n${answer}`,\n      index: -1, // Special index for answer\n      metadata: {\n        source_file: fileData.file_name,\n        file_type: fileData.file_type,\n        user_id: fileData.user_id,\n        session_id: fileData.session_id,\n        chunk_start: 0,\n        chunk_end: answer.length,\n        chunk_size: answer.length,\n        message_context: originalMessage,\n        user_question: originalMessage,\n        is_answer: true,\n        answer_confidence: calculateAnswerConfidence(answer, originalMessage, textContent),\n        note: 'Generated answer to user question based on PDF content'\n      }\n    });\n  }\n\n  console.log('📊 Final metadata:', {\n    chunk_count: metadata.chunk_count,\n    text_length: metadata.text_length,\n    processing_success: metadata.processing_success\n  });\n\n  console.log('🎉 Processing completed successfully!');\n  console.log('📦 Total chunks created:', chunks.length);\n\n  const result = {\n    user_id: fileData.user_id,\n    session_id: fileData.session_id,\n    google_drive_file_id: fileData.google_drive_file_id,\n    chunks: chunks,\n    metadata: metadata,\n    status: 'completed',\n    message_context: originalMessage\n  };\n\n  console.log('📤 Returning result with', chunks.length, 'chunks');\n  return result;\n\n} catch (error) {\n  console.error('💥 Processing failed with error:', error.message);\n  console.error('🔍 Error stack:', error.stack);\n\n  metadata.processing_success = false;\n  metadata.error_message = error.message;\n\n  console.log('📊 Error metadata updated');\n\n  const errorResult = {\n    user_id: fileData.user_id,\n    session_id: fileData.session_id,\n    google_drive_file_id: fileData.google_drive_file_id,\n    chunks: [],\n    metadata: metadata,\n    status: 'failed',\n    error_message: error.message,\n    message_context: originalMessage\n  };\n\n  console.log('📤 Returning error result');\n  return errorResult;\n}\n\n// PDF text extraction function\nfunction extractTextFromPDF(binaryData) {\n  console.log('🔍 PDF extraction function called with binary data of size:', binaryData.length);\n\n  try {\n    // Basic PDF text extraction approach\n    // This is a simplified version that looks for text patterns in PDF binary data\n\n    // Convert binary to string to search for text patterns\n    console.log('🔄 Converting binary data to string...');\n    let dataString;\n\n    if (typeof binaryData === 'string') {\n      console.log('📝 Binary data is already a string, using directly');\n      dataString = binaryData;\n    } else {\n      console.log('📝 Converting binary data to string...');\n      dataString = String.fromCharCode.apply(null, new Uint8Array(binaryData));\n    }\n\n    console.log('📝 Converted string length:', dataString.length);\n    console.log('🔍 PDF content preview (first 500 chars):', dataString.substring(0, 500));\n    console.log('🔍 PDF content preview (last 500 chars):', dataString.substring(Math.max(0, dataString.length - 500)));\n\n    // Look for text content patterns in PDF\n    console.log('🔍 Searching for PDF text patterns...');\n    const textPatterns = [\n      /\\(Tj\\)/g,           // Text showing operator\n      /\\(TJ\\)/g,           // Text showing operator (array)\n      /BT[\\s\\S]*?ET/g,     // Text block between BT and ET\n      /\\/Text[\\s\\S]*?endobj/g, // Text objects\n      /\\([^)]{2,}\\)/g,      // Parenthesized content (potential text)\n      /\\/F\\d+\\s+(\\d+\\.?\\d*)\\s+Tf/g,  // Font definitions\n      /\\/F\\d+\\s+(\\d+\\.?\\d*)\\s+Td/g,  // Text positioning\n      /\\([^)]{10,}\\)/g,     // Longer parenthesized content (more likely to be text)\n      /[a-zA-Z]{3,}/g,     // Words with 3+ letters\n      /[0-9]{2,}/g         // Numbers with 2+ digits\n    ];\n\n    // Enhanced patterns for better text extraction\n    const enhancedPatterns = [\n      /\\(([^)]{20,})\\)/g,  // Long parenthesized content (likely text)\n      /\\[([^\\]]{20,})\\]/g, // Long bracketed content\n      /\"([^\"]{20,})\"/g,    // Long quoted content\n      /'([^']{20,})'/g,    // Long single-quoted content\n      /([a-zA-Z\\s]{30,})/g, // Long sequences of letters and spaces\n      /([0-9\\s]{20,})/g,   // Long sequences of numbers and spaces\n    ];\n\n    let extractedText = '';\n\n    // Extract text using patterns\n    for (let i = 0; i < textPatterns.length; i++) {\n      const pattern = textPatterns[i];\n      console.log(`🔍 Pattern ${i + 1}:`, pattern.source);\n\n      const matches = dataString.match(pattern);\n      if (matches) {\n        console.log(`✅ Pattern ${i + 1} found ${matches.length} matches`);\n        for (const match of matches) {\n          // Clean up the extracted text with enhanced cleaning\n          let cleanText = match\n            .replace(/[^\\x20-\\x7E]/g, ' ') // Remove non-printable characters\n            .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ') // Keep only readable characters\n            .replace(/\\s+/g, ' ')           // Normalize whitespace\n            .replace(/\\b\\w{1,2}\\b/g, '')   // Remove very short words that are often artifacts\n            .replace(/\\s+/g, ' ')           // Normalize whitespace again\n            .trim();\n\n          if (cleanText.length > 10) { // Only keep meaningful text\n            extractedText += cleanText + '\\n';\n          }\n        }\n      } else {\n        console.log(`❌ Pattern ${i + 1} found no matches`);\n      }\n    }\n\n    console.log('📝 Pattern-based extraction result length:', extractedText.length);\n\n    // Try enhanced patterns if basic patterns didn't work\n    if (!extractedText || extractedText.trim().length === 0) {\n      console.log('⚠️ Basic patterns failed, trying enhanced patterns...');\n      for (let i = 0; i < enhancedPatterns.length; i++) {\n        const pattern = enhancedPatterns[i];\n        console.log(`🔍 Enhanced Pattern ${i + 1}:`, pattern.source);\n\n        const matches = dataString.match(pattern);\n        if (matches) {\n          console.log(`✅ Enhanced Pattern ${i + 1} found ${matches.length} matches`);\n          for (const match of matches) {\n            // Clean up the extracted text with enhanced cleaning\n            let cleanText = match\n              .replace(/[^\\x20-\\x7E]/g, ' ') // Remove non-printable characters\n              .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ') // Keep only readable characters\n              .replace(/\\s+/g, ' ')           // Normalize whitespace\n              .replace(/\\b\\w{1,2}\\b/g, '')   // Remove very short words that are often artifacts\n              .replace(/\\s+/g, ' ')           // Normalize whitespace again\n              .trim();\n\n            if (cleanText.length > 20) { // Only keep meaningful text\n              extractedText += cleanText + '\\n';\n            }\n          }\n        } else {\n          console.log(`❌ Enhanced Pattern ${i + 1} found no matches`);\n        }\n      }\n      console.log('📝 Enhanced pattern extraction result length:', extractedText.length);\n    }\n\n    // If no text found with patterns, try to extract readable ASCII content\n    if (!extractedText || extractedText.trim().length === 0) {\n      console.log('⚠️ No text found with patterns, trying ASCII fallback...');\n\n      // First, try to extract text from PDF structure\n      console.log('🔍 Looking for PDF text structure...');\n      const pdfTextMatches = dataString.match(/\\(([^)]{5,})\\)/g);\n      if (pdfTextMatches && pdfTextMatches.length > 0) {\n        console.log(`🔍 Found ${pdfTextMatches.length} potential text blocks`);\n        const cleanTextBlocks = pdfTextMatches\n          .map(match => match\n            .replace(/[^\\x20-\\x7E]/g, ' ')\n            .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ')\n            .replace(/\\s+/g, ' ')\n            .replace(/\\b\\w{1,2}\\b/g, '')\n            .replace(/\\s+/g, ' ')\n            .trim())\n          .filter(text => text.length > 10 && /[a-zA-Z]/.test(text));\n\n        if (cleanTextBlocks.length > 0) {\n          extractedText = cleanTextBlocks.join('\\n');\n          console.log('✅ PDF text structure extraction successful:', extractedText.length, 'chars');\n        }\n      }\n\n      // If still no text, try general ASCII cleanup\n      if (!extractedText || extractedText.trim().length === 0) {\n        console.log('⚠️ PDF structure extraction failed, trying general ASCII cleanup...');\n        const asciiText = dataString\n          .replace(/[^\\x20-\\x7E]/g, ' ') // Keep only printable ASCII\n          .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ') // Keep only readable characters\n          .replace(/\\s+/g, ' ')           // Normalize whitespace\n          .replace(/\\b\\w{1,2}\\b/g, '')   // Remove very short words that are often artifacts\n          .replace(/\\s+/g, ' ')           // Normalize whitespace again\n          .trim();\n\n        console.log('📝 ASCII text length after cleanup:', asciiText.length);\n\n        // Split into lines and filter meaningful content\n        const lines = asciiText.split('\\n')\n          .map(line => line.trim())\n          .filter(line => line.length > 20 && /[a-zA-Z]/.test(line)); // Lines with letters and reasonable length\n\n        console.log('📊 Filtered lines count:', lines.length);\n        extractedText = lines.join('\\n');\n        console.log('📝 ASCII fallback result length:', extractedText.length);\n      }\n\n      // If still no text, try a more aggressive approach\n      if (!extractedText || extractedText.trim().length === 0) {\n        console.log('⚠️ ASCII fallback also failed, trying aggressive text extraction...');\n\n        // Look for any readable text patterns\n        const readablePatterns = [\n          /[a-zA-Z]{3,}/g,  // Words with 3+ letters\n          /[0-9]{2,}/g,     // Numbers with 2+ digits\n          /[a-zA-Z0-9\\s]{10,}/g  // Any alphanumeric sequence with 10+ chars\n        ];\n\n        for (const pattern of readablePatterns) {\n          const matches = dataString.match(pattern);\n          if (matches && matches.length > 0) {\n            const readableText = matches.join(' ').substring(0, 1000); // Limit to first 1000 chars\n            if (readableText.length > 50) {\n              extractedText = readableText;\n              console.log('✅ Aggressive text extraction found content:', readableText.length, 'chars');\n              break;\n            }\n          }\n        }\n      }\n    }\n\n    const finalResult = extractedText || 'No readable text could be extracted from this PDF.';\n    console.log('📝 Final PDF extraction result length:', finalResult.length);\n    console.log('📝 Result preview (first 200 chars):', finalResult.substring(0, 200));\n\n    return finalResult;\n\n  } catch (error) {\n    console.error('❌ PDF extraction error:', error.message);\n    console.error('🔍 Error stack:', error.stack);\n    return `Error extracting PDF text: ${error.message}`;\n  }\n}\n\n// Function to enhance chunks with context-aware information\nfunction enhanceChunksWithContext(chunks, userQuestion, fileData) {\n  console.log('🔍 Enhancing chunks with user question context...');\n\n  return chunks.map((chunk, index) => {\n    // Calculate relevance score based on question-content similarity\n    const relevanceScore = calculateRelevanceScore(chunk.text, userQuestion);\n\n    // Generate answer context based on the user's question\n    const answerContext = generateAnswerContext(chunk.text, userQuestion);\n\n    return {\n      ...chunk,\n      metadata: {\n        ...chunk.metadata,\n        user_question: userQuestion,\n        context_enhanced: true,\n        relevance_score: relevanceScore,\n        answer_context: answerContext\n      }\n    };\n  });\n}\n\n// Function to calculate relevance score between chunk content and user question\nfunction calculateRelevanceScore(chunkText, userQuestion) {\n  try {\n    const questionWords = userQuestion.toLowerCase().split(/\\s+/).filter(word => word.length > 2);\n    const contentWords = chunkText.toLowerCase().split(/\\s+/).filter(word => word.length > 2);\n\n    let matchCount = 0;\n    questionWords.forEach(word => {\n      if (contentWords.includes(word)) {\n        matchCount++;\n      }\n    });\n\n    const relevanceScore = questionWords.length > 0 ? (matchCount / questionWords.length) * 100 : 0;\n    return Math.round(relevanceScore);\n  } catch (error) {\n    console.error('Error calculating relevance score:', error);\n    return 0;\n  }\n}\n\n// Function to generate answer context based on user question\nfunction generateAnswerContext(chunkText, userQuestion) {\n  try {\n    // Simple context generation - can be enhanced with more sophisticated NLP\n    const questionLower = userQuestion.toLowerCase();\n    const contentLower = chunkText.toLowerCase();\n\n    if (questionLower.includes('what') || questionLower.includes('how') || questionLower.includes('why')) {\n      return 'This chunk contains information that may answer your question. Look for key details and explanations.';\n    } else if (questionLower.includes('when') || questionLower.includes('where')) {\n      return 'This chunk contains temporal or spatial information that may answer your question.';\n    } else if (questionLower.includes('who')) {\n      return 'This chunk contains information about people, organizations, or entities that may answer your question.';\n    } else {\n      return 'This chunk contains relevant content that may help answer your question. Review the information carefully.';\n    }\n  } catch (error) {\n    console.error('Error generating answer context:', error);\n    return 'This chunk contains relevant information for your question.';\n  }\n}\n\n// Function to generate an answer to the user's question based on PDF content\nfunction generateAnswerToQuestion(userQuestion, pdfContent, fileData) {\n  console.log('🔍 Generating answer for question:', userQuestion);\n\n  try {\n    // Clean and prepare the content for analysis with enhanced cleaning\n    const cleanContent = pdfContent\n      .replace(/[^\\x20-\\x7E]/g, ' ') // Remove non-printable characters\n      .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ') // Keep only readable characters\n      .replace(/\\s+/g, ' ')           // Normalize whitespace\n      .replace(/\\b\\w{1,2}\\b/g, '')   // Remove very short words that are often artifacts\n      .replace(/\\s+/g, ' ')           // Normalize whitespace again\n      .trim();\n\n    console.log('📝 Cleaned content length:', cleanContent.length);\n\n    // Extract relevant sentences based on question keywords\n    const relevantSentences = extractRelevantSentences(userQuestion, cleanContent);\n    console.log('📝 Found relevant sentences:', relevantSentences.length);\n\n    // Generate answer based on question type and relevant content\n    const answer = constructAnswer(userQuestion, relevantSentences, fileData);\n    console.log(\"Answer: \", answer);\n\n    return answer;\n\n  } catch (error) {\n    console.error('❌ Error generating answer:', error);\n    return `I apologize, but I encountered an error while trying to generate an answer to your question: \"${userQuestion}\". The PDF content was processed but answer generation failed. Please review the PDF chunks for relevant information.`;\n  }\n}\n\n// Function to extract sentences relevant to the user's question\nfunction extractRelevantSentences(userQuestion, content) {\n  try {\n    const questionWords = userQuestion.toLowerCase()\n      .split(/\\s+/)\n      .filter(word => word.length > 2)\n      .map(word => word.replace(/[^\\w]/g, ''))\n      .filter(word => word.length > 2); // Additional filter for cleaned words\n\n    console.log('🔍 Question keywords:', questionWords);\n\n    // Split content into sentences and clean them\n    const sentences = content.split(/[.!?]+/)\n      .map(s => s.trim())\n      .filter(s => s.length > 20)\n      .map(s => makeTextReadable(s)) // Make each sentence readable\n      .filter(s => s.length > 20 && s !== 'No readable text found.'); // Filter out unreadable sentences\n\n    // Score sentences based on keyword matches\n    const scoredSentences = sentences.map(sentence => {\n      const sentenceLower = sentence.toLowerCase();\n      let score = 0;\n\n      questionWords.forEach(word => {\n        if (sentenceLower.includes(word)) {\n          score += 1;\n        }\n      });\n\n      return { sentence, score };\n    });\n\n    // Filter and sort by relevance\n    const relevantSentences = scoredSentences\n      .filter(item => item.score > 0)\n      .sort((a, b) => b.score - a.score)\n      .slice(0, 5) // Take top 5 most relevant sentences\n      .map(item => item.sentence);\n\n    return relevantSentences;\n\n  } catch (error) {\n    console.error('❌ Error extracting relevant sentences:', error);\n    return [];\n  }\n}\n\n// Function to construct the final answer\nfunction constructAnswer(userQuestion, relevantSentences, fileData) {\n  try {\n    const questionLower = userQuestion.toLowerCase();\n\n    // Determine answer structure based on question type\n    let answer = `Based on the content from \"${fileData.file_name}\", here's what I found regarding your question: \"${userQuestion}\"\\n\\n`;\n\n    if (relevantSentences.length === 0) {\n      answer += \"I couldn't find specific information in the PDF that directly answers your question. However, the document contains general content that might be relevant. Please review the PDF chunks for more details.\\n\\n\";\n      answer += \"If you have a more specific question or if you're looking for particular information, please let me know and I can help you search more effectively.\";\n    } else {\n      answer += \"Here are the most relevant details I found:\\n\\n\";\n\n      relevantSentences.forEach((sentence, index) => {\n        // Make sure each sentence is readable\n        const readableSentence = makeTextReadable(sentence.trim());\n        answer += `${index + 1}. ${readableSentence}.\\n\\n`;\n      });\n\n      answer += \"This information should help answer your question. If you need more specific details or have follow-up questions, please let me know!\";\n    }\n\n    return answer;\n\n  } catch (error) {\n    console.error('❌ Error constructing answer:', error);\n    return `I found some relevant information in the PDF but encountered an error while formatting the answer. Please review the PDF chunks for the information you need.`;\n  }\n}\n\n// Function to calculate confidence in the generated answer\nfunction calculateAnswerConfidence(answer, userQuestion, pdfContent) {\n  try {\n    let confidence = 0;\n\n    // Check if answer contains relevant content\n    if (answer.length > 100) confidence += 20;\n    if (answer.includes('relevant details')) confidence += 20;\n    if (answer.includes('specific information')) confidence += 15;\n\n    // Check question-answer alignment\n    const questionWords = userQuestion.toLowerCase().split(/\\s+/).filter(w => w.length > 2);\n    const answerLower = answer.toLowerCase();\n\n    let wordMatches = 0;\n    questionWords.forEach(word => {\n      if (answerLower.includes(word)) wordMatches++;\n    });\n\n    if (wordMatches > 0) {\n      confidence += Math.min(30, (wordMatches / questionWords.length) * 30);\n    }\n\n    // Check content quality\n    if (pdfContent.length > 1000) confidence += 15;\n\n    return Math.min(100, Math.round(confidence));\n\n  } catch (error) {\n    console.error('❌ Error calculating confidence:', error);\n    return 50; // Default confidence\n  }\n}\n\n// Enhanced function to clean and make corrupted text readable\nfunction makeTextReadable(corruptedText) {\n  try {\n    if (!corruptedText || typeof corruptedText !== 'string') {\n      return 'No readable text found.';\n    }\n\n    let cleaned = corruptedText\n      // Remove non-printable characters\n      .replace(/[^\\x20-\\x7E]/g, ' ')\n      // Keep only readable characters and common punctuation\n      .replace(/[^\\w\\s\\.\\,\\!\\?\\;\\:\\-\\(\\)\\[\\]\\{\\}\\\"\\'\\@\\#\\$\\%\\&\\*\\+\\=\\|\\/\\\\]/g, ' ')\n      // Normalize whitespace\n      .replace(/\\s+/g, ' ')\n      // Remove very short words that are often artifacts\n      .replace(/\\b\\w{1,2}\\b/g, '')\n      // Normalize whitespace again\n      .replace(/\\s+/g, ' ')\n      .trim();\n\n    // If text is still mostly unreadable, try to extract meaningful parts\n    if (cleaned.length > 0) {\n      const words = cleaned.split(' ');\n      const readableWords = words.filter(word => word.length > 3 && /[a-zA-Z]/.test(word));\n\n      if (readableWords.length < words.length * 0.3) {\n        // Try to find readable sentences or phrases\n        const readableParts = cleaned.match(/[A-Za-z]{4,}[^.!?]*[.!?]/g);\n        if (readableParts && readableParts.length > 0) {\n          cleaned = readableParts.join(' ');\n        } else {\n          // Extract any readable words and format them nicely\n          const meaningfulWords = words.filter(word => word.length > 4 && /[a-zA-Z]/.test(word));\n          if (meaningfulWords.length > 0) {\n            cleaned = `Found ${meaningfulWords.length} meaningful words: ${meaningfulWords.slice(0, 10).join(', ')}`;\n            if (meaningfulWords.length > 10) {\n              cleaned += ` and ${meaningfulWords.length - 10} more...`;\n            }\n          } else {\n            cleaned = 'The text appears to be corrupted or encoded. No readable content could be extracted.';\n          }\n        }\n      }\n    }\n\n    return cleaned || 'No readable text could be extracted from the corrupted content.';\n  } catch (error) {\n    console.error('Error making text readable:', error);\n    return 'Error processing corrupted text.';\n  }\n}"
+      },
+      "id": "f6d71acb-29ef-4cfb-a025-769991874bd4",
+      "name": "Process Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        -16
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "training_data",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "user_id",
+              "condition": "eq"
+            }
+          ]
+        }
+      },
+      "id": "58d4d252-0816-4ff5-9d79-6c7237c7d3b0",
+      "name": "Save Training Data",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        -16
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "zOnRqHitwNA0ZDvx",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "{{$env.BACKEND_WEBHOOK_URL}}/api/chat/process",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer {{$env.N8N_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "user_id",
+              "value": "={{$json.user_id}}"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "message",
+              "value": "={{$('Webhook - Chat Message').item.json.message}}"
+            },
+            {
+              "name": "processed_files",
+              "value": "={{$json.metadata}}"
+            },
+            {
+              "name": "chunks",
+              "value": "={{$json.chunks}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "af7c1df7-6567-4d72-8aca-d6e0d0b65b32",
+      "name": "Notify Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1856,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"message\": \"Processing chat message and files\",\n  \"workflow_id\": \"{{$executionId}}\",\n  \"user_id\": \"{{$('Webhook - Chat Message').item.json.user_id}}\",\n  \"session_id\": \"{{$('Webhook - Chat Message').item.json.session_id}}\",\n  \"files_prepared\": {{$items('Prepare Files').length}}\n}",
+        "options": {}
+      },
+      "id": "9a56815b-d38b-49f4-97d5-2e69743afdc3",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2176,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": false,\n  \"message\": \"Invalid input data\",\n  \"workflow_id\": \"{{$executionId}}\",\n  \"error\": \"{{$json.error}}\",\n  \"received_data\": {{JSON.stringify($json.received_data)}}\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "0cd29885-43e8-4851-90ff-6e95fdf961c4",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        368
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Chat Message": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Check Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Validation": {
+      "main": [
+        [
+          {
+            "node": "Get User g_drive_link",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get User g_drive_link": {
+      "main": [
+        [
+          {
+            "node": "Extract Folder ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Folder ID": {
+      "main": [
+        [
+          {
+            "node": "Check Folder ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Folder ID": {
+      "main": [
+        [
+          {
+            "node": "List Drive Files",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Drive Files": {
+      "main": [
+        [
+          {
+            "node": "Prepare Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Files": {
+      "main": [
+        [
+          {
+            "node": "Process Files One by One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Files One by One": {
+      "main": [
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File": {
+      "main": [
+        [
+          {
+            "node": "Process Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Content": {
+      "main": [
+        [
+          {
+            "node": "Save Training Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Training Data": {
+      "main": [
+        [
+          {
+            "node": "Notify Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Backend": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a7ebc3bb-8e0e-4f92-9011-6dcd095afddc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ced08d7d932c4be523f194ea51cbc3df2744c46dccef63e1597da9b2c057edbe"
+  },
+  "id": "l8YcMM4vTaxYtzpc",
+  "tags": []
+}
